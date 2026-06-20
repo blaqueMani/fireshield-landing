@@ -5,10 +5,11 @@ import { CrewSelectorService } from './selector/crew-selector.service';
 import { DispatchService } from './dispatch.service';
 import { NotifierService } from './notifier/notifier.service';
 import { DispatchHealthController } from './health.controller';
+import { OpsApiController } from './ops-api.controller';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],
-  controllers: [DispatchHealthController],
+  controllers: [DispatchHealthController, OpsApiController],
   providers: [
     MatchConsumerService,
     CrewSelectorService,

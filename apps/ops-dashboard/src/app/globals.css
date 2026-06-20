@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  height: 100%;
+  background-color: #0f1117;
+  color: #e5e7eb;
+}
+
+/* Mapbox GL overrides */
+.mapboxgl-map {
+  font-family: inherit;
+}
+
+.mapboxgl-popup-content {
+  padding: 8px 10px;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.mapboxgl-ctrl-group {
+  background: #1f2937 !important;
+  border: 1px solid #374151 !important;
+}
+
+.mapboxgl-ctrl-group button {
+  background-color: #1f2937 !important;
+  color: #e5e7eb !important;
+}
