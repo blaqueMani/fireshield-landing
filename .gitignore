@@ -48,3 +48,8 @@ Thumbs.db
 .nx/polygraph
 .nx/self-healing
 .nx/migrate-runs
+
+# Local env (never commit real credentials)
+.env
+.env.local
+.env.*.local
