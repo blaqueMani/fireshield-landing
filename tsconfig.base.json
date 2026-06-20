@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "declarationMap": true,
+    "importHelpers": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "lib": ["es2022"],
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "es2022",
+    "paths": {
+      "@fireshield/alert-types": ["libs/alert-types/src/index.ts"],
+      "@fireshield/gis-utils": ["libs/gis-utils/src/index.ts"],
+      "@fireshield/telemetry-types": ["libs/telemetry-types/src/index.ts"],
+      "@fireshield/config": ["libs/config/src/index.ts"]
+    }
+  }
+}

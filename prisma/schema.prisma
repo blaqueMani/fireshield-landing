@@ -1,0 +1,209 @@
+// FireShield Dispatch AI — Prisma Schema
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-arm64-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Clients & Properties ──────────────────────────────────────────────────────
+
+model Client {
+  id         String     @id @default(uuid())
+  name       String
+  contactEmail String
+  contactPhone String
+  active     Boolean    @default(true)
+  properties Property[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@map("clients")
+}
+
+model Property {
+  id              String          @id @default(uuid())
+  clientId        String
+  client          Client          @relation(fields: [clientId], references: [id])
+  address         String
+  // PostGIS geography stored as raw WKT — queried via raw SQL for geofencing
+  lat             Float
+  lng             Float
+  priorityTier    PriorityTier    @default(STANDARD)
+  roofType        RoofType        @default(TILE)
+  areaM2          Float?
+  active          Boolean         @default(true)
+  propertyAlerts  PropertyAlert[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@map("properties")
+}
+
+enum PriorityTier {
+  CRITICAL  // insured high-value / vulnerable occupants
+  HIGH
+  STANDARD
+  LOW
+}
+
+enum RoofType {
+  THATCH     // highest risk — maximum retardant dose
+  TIMBER
+  TILE
+  METAL
+  CONCRETE
+}
+
+// ── Fire Alerts ───────────────────────────────────────────────────────────────
+
+model FireAlert {
+  id              String          @id @default(uuid())
+  source          AlertSource
+  externalId      String?         // FIRMS hotspot ID, SAWS alert ref, etc.
+  lat             Float
+  lng             Float
+  confidencePct   Int?            // FIRMS confidence 0–100
+  brightnessThermal Float?        // FIRMS brightness temperature (Kelvin)
+  frp             Float?          // Fire Radiative Power (MW)
+  acqDatetime     DateTime        // when satellite/sensor detected it
+  rawPayload      Json
+  processedAt     DateTime?
+  status          AlertStatus     @default(NEW)
+  propertyAlerts  PropertyAlert[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@map("fire_alerts")
+}
+
+enum AlertSource {
+  NASA_FIRMS
+  SAWS         // SA Weather Service
+  FPA          // Fire Protection Association
+  MANUAL
+}
+
+enum AlertStatus {
+  NEW
+  PROCESSING
+  MATCHED
+  DISPATCHED
+  RESOLVED
+  FALSE_POSITIVE
+}
+
+// ── Property–Alert Matching ───────────────────────────────────────────────────
+
+model PropertyAlert {
+  id              String          @id @default(uuid())
+  alertId         String
+  alert           FireAlert       @relation(fields: [alertId], references: [id])
+  propertyId      String
+  property        Property        @relation(fields: [propertyId], references: [id])
+  distanceM       Float           // distance from hotspot to property centroid
+  priorityScore   Float           // computed: tier weight / distance / wind factor
+  status          MatchStatus     @default(PENDING)
+  dispatchOrders  DispatchOrder[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([alertId, propertyId])
+  @@map("property_alerts")
+}
+
+enum MatchStatus {
+  PENDING
+  DISPATCHED
+  PROTECTED
+  MISSED
+}
+
+// ── Dispatch Orders ───────────────────────────────────────────────────────────
+
+model DispatchOrder {
+  id                String        @id @default(uuid())
+  propertyAlertId   String
+  propertyAlert     PropertyAlert @relation(fields: [propertyAlertId], references: [id])
+  crewId            String
+  droneId           String?
+  approachVector    Json          // {bearing: number, altitudeM: number, entryPoint: {lat, lng}}
+  windData          Json          // {directionDeg: number, speedKmh: number, gustKmh: number}
+  notificationSent  Boolean       @default(false)
+  notificationAt    DateTime?
+  status            DispatchStatus @default(PENDING)
+  completedAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@map("dispatch_orders")
+}
+
+enum DispatchStatus {
+  PENDING
+  ACKNOWLEDGED
+  EN_ROUTE
+  ON_SCENE
+  COMPLETE
+  ABORTED
+}
+
+// ── Fleet ─────────────────────────────────────────────────────────────────────
+
+model Crew {
+  id           String   @id @default(uuid())
+  name         String
+  phone        String
+  fcmToken     String?
+  active       Boolean  @default(true)
+  homeLat      Float?
+  homeLng      Float?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("crews")
+}
+
+model Drone {
+  id           String   @id @default(uuid())
+  serialNumber String   @unique
+  model        String   @default("DJI Agras T50")
+  flightHubId  String?  // DJI FlightHub 2 device ID
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("drones")
+}
+
+// Telemetry is high-volume — stored in a separate schema/table, queried via TimescaleDB
+// The Prisma model below is the cold-storage structure; hot state lives in Redis
+model DroneTelemetry {
+  id           String   @id @default(uuid())
+  droneId      String
+  lat          Float
+  lng          Float
+  altitudeM    Float
+  batteryPct   Int
+  tankLevelL   Float
+  status       DroneStatus
+  missionId    String?
+  recordedAt   DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([droneId, recordedAt])
+  @@map("drone_telemetry")
+}
+
+enum DroneStatus {
+  IDLE
+  PRE_FLIGHT
+  IN_FLIGHT
+  RETURNING
+  CHARGING
+  MAINTENANCE
+  OFFLINE
+}

@@ -1,0 +1,136 @@
+version: '3.9'
+
+services:
+  # ── Infrastructure ────────────────────────────────────────────────────────────
+
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    environment:
+      POSTGRES_USER: fireshield
+      POSTGRES_PASSWORD: fireshield_dev
+      POSTGRES_DB: fireshield
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'fireshield']
+      interval: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: fireshield
+      RABBITMQ_DEFAULT_PASS: fireshield_dev
+    ports:
+      - '5672:5672'
+      - '15672:15672' # management UI
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', 'ping']
+      interval: 10s
+      retries: 5
+
+  # ── FireShield Services ───────────────────────────────────────────────────────
+
+  alert-ingestor:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.alert-ingestor
+    environment:
+      - DATABASE_URL=postgresql://fireshield:fireshield_dev@postgres:5432/fireshield
+      - RABBITMQ_URL=amqp://fireshield:fireshield_dev@rabbitmq:5672
+      - NASA_FIRMS_API_KEY=${NASA_FIRMS_API_KEY:-DEMO_KEY}
+      - PORT=3001
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    ports:
+      - '3001:3001'
+
+  property-matcher:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.property-matcher
+    environment:
+      - DATABASE_URL=postgresql://fireshield:fireshield_dev@postgres:5432/fireshield
+      - RABBITMQ_URL=amqp://fireshield:fireshield_dev@rabbitmq:5672
+      - REDIS_URL=redis://redis:6379
+      - GEOFENCE_RADIUS_M=5000
+      - PORT=3002
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - '3002:3002'
+
+  dispatch-engine:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.dispatch-engine
+    environment:
+      - DATABASE_URL=postgresql://fireshield:fireshield_dev@postgres:5432/fireshield
+      - RABBITMQ_URL=amqp://fireshield:fireshield_dev@rabbitmq:5672
+      - REDIS_URL=redis://redis:6379
+      - VONAGE_API_KEY=${VONAGE_API_KEY:-}
+      - VONAGE_API_SECRET=${VONAGE_API_SECRET:-}
+      - FCM_SERVER_KEY=${FCM_SERVER_KEY:-}
+      - PORT=3003
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - '3003:3003'
+
+  fleet-telemetry:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.fleet-telemetry
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - DJI_FLIGHTHUB_API_KEY=${DJI_FLIGHTHUB_API_KEY:-}
+      - DJI_FLIGHTHUB_WORKSPACE_ID=${DJI_FLIGHTHUB_WORKSPACE_ID:-}
+      - DASHBOARD_ORIGIN=http://localhost:3005
+      - PORT=3004
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - '3004:3004'
+
+  ops-dashboard:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.ops-dashboard
+    environment:
+      - NEXT_PUBLIC_MAPBOX_TOKEN=${MAPBOX_TOKEN:-}
+      - NEXT_PUBLIC_TELEMETRY_URL=http://localhost:3004
+      - NEXT_PUBLIC_DISPATCH_URL=http://localhost:3003
+      - PORT=3005
+    depends_on:
+      - fleet-telemetry
+      - dispatch-engine
+    ports:
+      - '3005:3005'
+
+volumes:
+  postgres_data:
